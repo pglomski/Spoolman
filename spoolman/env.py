@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -343,6 +344,28 @@ def is_update_check_enabled() -> bool:
     raise ValueError(
         f"Failed to parse SPOOLMAN_UPDATE_CHECK variable: Unknown value '{update_check}'.",
     )
+
+
+def get_label_print_url() -> str | None:
+    """Get the URL rendered label PNGs are forwarded to, from SPOOLMAN_LABEL_PRINT_URL.
+
+    When set, the label designer offers "Send to label printer": each label is rendered in
+    the browser and POSTed (``Content-Type: image/png``) through ``POST /api/v1/print/label``
+    to this URL, typically a small bridge next to a thermal printer that turns the raster
+    into the printer's own language. Returns None (feature off) when unset or empty.
+
+    Raises:
+        ValueError: If the value is not an absolute http(s) URL.
+
+    """
+    raw = (os.getenv("SPOOLMAN_LABEL_PRINT_URL") or "").strip()
+    if not raw:
+        return None
+    if not re.match(r"^https?://[^/\s]+", raw, re.IGNORECASE):
+        raise ValueError(
+            f"Failed to parse SPOOLMAN_LABEL_PRINT_URL variable: '{raw}' is not an absolute http(s) URL.",
+        )
+    return raw
 
 
 def get_data_dir() -> Path:

@@ -16,7 +16,7 @@ from spoolman.exceptions import ItemNotFoundError
 from spoolman.externaldb import get_external_db_name
 from spoolman.ws import websocket_manager
 
-from . import export, externaldb, field, filament, models, other, search, setting, spool, tag, vendor
+from . import export, externaldb, field, filament, label_print, models, other, search, setting, spool, tag, vendor
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ async def info() -> models.Info:
         build_date=env.get_build_date(),
         latest_version=update_check.latest_version,
         update_available=update_check.is_update_available(),
+        label_print_enabled=env.get_label_print_url() is not None,
     )
 
 
@@ -118,3 +119,4 @@ app.include_router(externaldb.router)
 app.include_router(export.router)
 app.include_router(search.router)
 app.include_router(tag.router)
+app.include_router(label_print.router)

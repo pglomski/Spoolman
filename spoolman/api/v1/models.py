@@ -871,6 +871,11 @@ class Info(BaseModel):
         description="True if latest_version is newer than the running version.",
         examples=[False],
     )
+    label_print_enabled: bool = Field(
+        default=False,
+        description="Whether rendered labels can be sent to a label printer (SPOOLMAN_LABEL_PRINT_URL is set).",
+        examples=[False],
+    )
 
 
 class HealthCheck(BaseModel):
