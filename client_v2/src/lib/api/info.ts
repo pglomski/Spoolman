@@ -13,6 +13,8 @@ export interface Info {
 	build_date?: string;
 	latest_version?: string | null;
 	update_available?: boolean;
+	/** True when SPOOLMAN_LABEL_PRINT_URL is set: labels can be sent to a label printer. */
+	label_print_enabled?: boolean;
 }
 
 export function getInfo(): Promise<Info> {

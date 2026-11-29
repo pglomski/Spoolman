@@ -7,13 +7,21 @@
 	import { labelKind, type LabelKind, type LabelDesign } from '$lib/labels/types';
 	import type { LabelBinding } from '$lib/labels/template';
 	import { PAPER_NAMES, layoutMargin, paperSize, sheetGrid } from '$lib/labels/paper';
-	import { printLabels, exportLabels, ZIP_THRESHOLD } from '$lib/labels/print';
+	import {
+		printLabels,
+		exportLabels,
+		sendLabelsToPrinter,
+		LabelSendError,
+		ZIP_THRESHOLD
+	} from '$lib/labels/print';
 	import { EXPORT_FORMATS, resolveExportFormat } from '$lib/labels/export';
 	import { spoolSource } from '$lib/api/spoolSource';
 	import { searchAll } from '$lib/api/search';
 	import { isAbortError } from '$lib/api/http';
 	import { inventory } from '$lib/stores/inventory.svelte';
 	import { settings } from '$lib/stores/settings.svelte';
+	import { serverInfo } from '$lib/stores/serverInfo.svelte';
+	import { toasts } from '$lib/stores/toasts.svelte';
 	import type { Spool, Filament } from '$lib/types';
 	import * as m from '$lib/paraglide/messages';
 
@@ -40,6 +48,7 @@
 	let searching = $state(false);
 	let printing = $state(false);
 	let saving = $state(false);
+	let sending = $state(false);
 
 	// The full inventory can be thousands of spools or filaments, so loading it all
 	// up front was an extremely heavy query. Instead the list shows one page at a time and
@@ -350,6 +359,28 @@
 			console.error('Label export failed', e);
 		} finally {
 			saving = false;
+		}
+	}
+
+	// Labels one "Send to label printer" press produces: every selected subject, `copies` times.
+	const sendCount = $derived(bindings.length * Math.max(1, Math.floor(layout.copies || 1)));
+
+	async function doSend() {
+		if (bindings.length === 0 || sending) return;
+		sending = true;
+		try {
+			const sent = await sendLabelsToPrinter({ design, bindings, layout, baseUrl: settings.baseUrl });
+			toasts.success(m['labels.sentToPrinter']({ count: sent }));
+		} catch (e) {
+			console.error('Sending labels to the label printer failed', e);
+			const error = e instanceof Error ? e.message : String(e);
+			toasts.error(
+				e instanceof LabelSendError && e.sent > 0
+					? m['labels.sendToPrinterPartial']({ sent: e.sent, total: e.total, error })
+					: m['labels.sendToPrinterFailed']({ error })
+			);
+		} finally {
+			sending = false;
 		}
 	}
 
@@ -738,6 +769,12 @@
 						? m['labels.preparing']()
 						: m['labels.printN']({ count: bindings.length * Math.max(1, layout.copies) })}
 				</Button>
+			{/if}
+			{#if serverInfo.labelPrintEnabled}
+				<Button onclick={doSend} disabled={bindings.length === 0 || sending}>
+					{sending ? m['labels.sending']() : m['labels.sendToPrinterN']({ count: sendCount })}
+				</Button>
+				<p class="help">{m['labels.sendToPrinterHint']()}</p>
 			{/if}
 		</div>
 	</div>

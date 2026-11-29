@@ -5,6 +5,8 @@ import { elementToShape, qrLogoBox } from './render';
 import { getLogoImage } from './logo';
 import { layoutMargin, paperSize, sheetGrid, pxPerMmForDpi } from './paper';
 import { resolveExportFormat, type ExportedFile, type RenderedLabel } from './export';
+import { setPngDpi, base64ToBytes } from './export/png';
+import { sendLabelPng } from '$lib/api/labelPrint';
 
 // Renders a design to high-DPI raster images and lays them out for printing.
 // Rendering is done imperatively with raw Konva (sharing elementToShape with the
@@ -242,6 +244,55 @@ export async function exportLabels({ design, bindings, layout, baseUrl }: PrintJ
 	for (const f of files) entries[f.name] = f.bytes;
 	const zipped = zipSync(entries, { level: format.zipLevel });
 	downloadBytes(zipped, 'spoolman-labels.zip', 'application/zip');
+}
+
+/** Raised by {@link sendLabelsToPrinter} when a label fails part-way through a batch. */
+export class LabelSendError extends Error {
+	constructor(
+		readonly sent: number,
+		readonly total: number,
+		readonly reason: unknown
+	) {
+		super(reason instanceof Error ? reason.message : String(reason));
+		this.name = 'LabelSendError';
+	}
+}
+
+/**
+ * Render the selected labels and send each one, `copies` times, to the label
+ * printer configured on the server (POST /print/label). Labels go one at a time,
+ * in order, and the batch stops at the first failure: a thermal printer that just
+ * jammed or has the wrong roll loaded should not be fed the rest of the queue.
+ * Sheet geometry is ignored, as for file export — a label printer takes one label
+ * per image, rasterized at the layout's DPI.
+ *
+ * Resolves to the number of labels sent; rejects with a {@link LabelSendError}
+ * saying how far it got.
+ */
+export async function sendLabelsToPrinter(
+	{ design, bindings, layout, baseUrl }: PrintJob,
+	onProgress?: (sent: number, total: number) => void
+): Promise<number> {
+	if (bindings.length === 0) return 0;
+	const logoImage = await getLogoImage().catch(() => null);
+	const dpi = resolveDpi(layout);
+	const copies = Math.max(1, Math.floor(layout.copies || 1));
+	const total = bindings.length * copies;
+	let sent = 0;
+	for (const b of bindings) {
+		const dataUrl = renderLabelDataUrl(design, b, baseUrl, logoImage, dpi);
+		const png = setPngDpi(base64ToBytes(dataUrl.slice(dataUrl.indexOf(',') + 1)), dpi);
+		for (let c = 0; c < copies; c++) {
+			try {
+				await sendLabelPng(png);
+			} catch (e) {
+				throw new LabelSendError(sent, total, e);
+			}
+			sent++;
+			onProgress?.(sent, total);
+		}
+	}
+	return sent;
 }
 
 /** Insets in mm to push a label's content in from each edge (for the safe-zone). */
